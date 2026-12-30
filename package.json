@@ -7,7 +7,7 @@
     "type": "module",
     "scripts": {
         "dev": "node scripts/start-web.mjs",
-        "test": "node --test tests/core.test.mjs tests/preview.test.mjs tests/modpack.test.mjs",
+        "test": "node --test tests/core.test.mjs tests/preview.test.mjs tests/modpack.test.mjs tests/project-files.test.mjs",
         "build:html": "node scripts/build-html.mjs",
         "ui:check": "node scripts/ui-check.mjs http://127.0.0.1:4173/ ui-check.png",
         "check:html": "node scripts/ui-check.mjs dist/Patchouli-Helper.html ui-check.png"

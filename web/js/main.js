@@ -28,6 +28,7 @@ import {
 import { validateProject, countBySeverity } from './validate.js';
 import { buildZip } from './zip.js';
 import * as io from './io.js';
+import { createProjectFiles, projectTypes } from './project-files.js';
 import { importBookFiles } from './import.js';
 import { listZipEntries, readZipEntry, readZip, readZipEntryRaw, findBooks } from './zip-reader.js';
 import { buildPatchedJar, describePatch, jarHasBook } from './jar-merge.js';
@@ -779,22 +780,54 @@ async function applyImportedFiles(files) {
   return true;
 }
 
-async function saveProject() {
+function askSave({name, directory, changed, auto, create}) {
+  return new Promise(resolve => {
+    const check = h('input', {type:'checkbox', checked:auto});
+    const button = (label, action, primary = false) => h('button', {
+      class: primary ? 'btn primary' : 'btn', type:'button', onclick: () => {
+        resolve(action ? {action, auto:check.checked} : null);
+        instance.close();
+      },
+    }, label);
+    const instance = modal({title: create ? '保存新工程' : '已有对应工程文件',
+      body:h('div', {}, h('p', {}, directory ? `${directory} / ${name}` : name),
+        h('p', {}, create ? '在所选目录创建工程，或另存到其他位置。' : '直接覆盖会替换磁盘上的内容。另存为可保留原文件。'),
+        changed && h('p', {class:'warn-text'}, '磁盘上的文件已被其他程序修改，请确认是否仍要覆盖。'),
+        !create && h('label', {class:'switch'}, check, h('span', {class:'track'}), h('span', {}, '以后默认覆盖此文件')),
+        h('p', {class:'faint'}, 'Ctrl+Shift+S 另存为 · Shift+点击保存可重新设置覆盖偏好')),
+      footer:[button('取消'), button('另存为…', 'as'), button(create ? '创建并保存' : '直接覆盖', create ? 'create' : 'overwrite', true)],
+      onClose: () => resolve(null),
+    });
+  });
+}
+const projectFiles = createProjectFiles({api:window, ask:askSave,
+  download: (text, name) => downloadBlob(text, name, 'application/json')});
+
+async function saveProject(options) {
   const project = store.state.project;
-  const text = JSON.stringify(project, null, 2);
-  const baseName = `${project.modid}-${project.bookId}.phbook`;
-  downloadBlob(text, baseName, 'application/json');
-  store.markSaved();
-  toast('已下载工程文件', 'ok');
+  try {
+    const result = await projectFiles.save(project, options);
+    if (!result) return;
+    if (store.state.project === project && JSON.stringify(project, null, 2) === result.text) store.markSaved(result.name);
+    toast(result.downloaded ? '此浏览器不支持直接覆盖，已请求下载副本' : `已保存 ${result.name}${result.temporary ? '（覆盖偏好仅本次会话有效）' : ''}`, 'ok');
+  } catch (error) {
+    if (error.name === 'AbortError') return;
+    projectFiles.resetDirectory();
+    toast(`保存失败：${error.message}。可用 Ctrl+Shift+S 另存为。`, 'err', 6500);
+  }
 }
 
 async function openProject() {
-  const file = await io.pickBrowserFile({ accept: '.phbook,.json' });
-  if (!file) return;
   try {
+    const handle = window.showOpenFilePicker && (await window.showOpenFilePicker({id:'phbooks', types:[...projectTypes,
+      {description:'JSON 工程', accept:{'application/json':['.json']}}]}))[0];
+    const file = handle ? await handle.getFile() : await io.pickBrowserFile({ accept: '.phbook,.phbooks,.json' });
+    if (!file) return;
     store.replaceProject(normalizeProject(JSON.parse(await file.text())));
+    projectFiles.bind(store.state.project, handle, file);
     toast('工程已载入', 'ok');
   } catch (error) {
+    if (error.name === 'AbortError') return;
     toast(`打开失败：${error.message || error}`, 'err');
   }
 }
@@ -913,7 +946,7 @@ document.addEventListener('click', (event) => {
   switch (action) {
     case 'new-project': newProjectDialog(); break;
     case 'open-project': openProject(); break;
-    case 'save-project': saveProject(); break;
+    case 'save-project': saveProject({confirm:event.shiftKey}); break;
     case 'import-book': importFromDisk(); break;
     case 'import-jar': importFromJar(); break;
     case 'validate': problemsDialog(); break;
@@ -983,7 +1016,7 @@ document.addEventListener('keydown', (event) => {
   const mod = event.ctrlKey || event.metaKey;
   if (mod && event.key.toLowerCase() === 's') {
     event.preventDefault();
-    saveProject();
+    saveProject({as:event.shiftKey});
     return;
   }
   if (mod && event.key.toLowerCase() === 'z' && !event.shiftKey) {
@@ -1092,12 +1125,14 @@ window.addEventListener('drop', async (event) => {
   event.preventDefault();
   const file = event.dataTransfer?.files?.[0];
   if (!file) return;
-  if (!/\.(phbook|json)$/i.test(file.name)) {
-    toast('只支持拖入 .phbook 工程文件', 'err');
+  if (!/\.(phbooks?|json)$/i.test(file.name)) {
+    toast('请拖入 .phbook、.phbooks 或 JSON 工程文件', 'err');
     return;
   }
   try {
+    const handle = await event.dataTransfer.items[0]?.getAsFileSystemHandle?.().catch(() => null);
     store.replaceProject(normalizeProject(JSON.parse(await file.text())));
+    projectFiles.bind(store.state.project, handle, file);
     toast('工程已载入', 'ok');
   } catch (error) {
     toast(`载入失败：${error.message}`, 'err');

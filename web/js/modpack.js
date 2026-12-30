@@ -26,9 +26,18 @@ async function directory(file) {
     if (u32(tail, end) === 0x06054b50 && end + 22 + u16(tail, end + 20) === tail.byteLength) break;
   }
   if (end < 0 || u32(tail, end + 4)) throw Error('无效或分卷 ZIP');
-  const count = u16(tail, end + 10), size = u32(tail, end + 12), start = u32(tail, end + 16);
-  if (count === 65535 || size > 32 * MiB || start + size > file.size - tail.byteLength + end) {
-    throw Error('不支持 ZIP64 或超大目录');
+  let count = u16(tail, end + 10), size = u32(tail, end + 12), start = u32(tail, end + 16);
+  const eocd = file.size - tail.byteLength + end;
+  if (count === 65535 || size === 0xffffffff || start === 0xffffffff) {
+    const locator = await viewAt(file, eocd - 20, 20);
+    if (u32(locator, 0) === 0x07064b50) {
+      const record = await viewAt(file, Number(locator.getBigUint64(8, true)), 56);
+      if (u32(record, 0) !== 0x06064b50 || u32(record, 16) || u32(record, 20)) throw Error('无效或分卷 ZIP64');
+      [count, size, start] = [32, 40, 48].map(pos => Number(record.getBigUint64(pos, true)));
+    }
+  }
+  if (count > 300000 || size > 64 * MiB || start + size > eocd) {
+    throw Error('归档目录越界或过大');
   }
   const dir = await viewAt(file, start, size);
   const entries = [];
@@ -38,9 +47,26 @@ async function directory(file) {
     if (next > size) throw Error('目录不完整');
     const path = normalize(decoder.decode(new Uint8Array(dir.buffer, pos + 46, len)));
     if (len <= 1024 && safe(path) && /\.(json|png)$/i.test(path)) {
-      entries.push({ file, path, start, method: u16(dir, pos + 10), flags: u16(dir, pos + 8),
+      const entry = { file, path, start, method: u16(dir, pos + 10), flags: u16(dir, pos + 8),
         crc: u32(dir, pos + 16), packed: u32(dir, pos + 20), size: u32(dir, pos + 24),
-        offset: u32(dir, pos + 42) });
+        offset: u32(dir, pos + 42) };
+      const extraEnd = pos + 46 + len + u16(dir, pos + 30);
+      for (let extra = pos + 46 + len; extra + 4 <= extraEnd;) {
+        const tag = u16(dir, extra), length = u16(dir, extra + 2);
+        if (extra + 4 + length > extraEnd) throw Error('ZIP 扩展字段损坏');
+        if (tag === 1) {
+          let cursor = extra + 4;
+          for (const key of ['size', 'packed', 'offset']) {
+            if (entry[key] !== 0xffffffff) continue;
+            if (cursor + 8 > extra + 4 + length) throw Error('ZIP64 扩展字段不完整');
+            entry[key] = Number(dir.getBigUint64(cursor, true));
+            if (!Number.isSafeInteger(entry[key])) throw Error('ZIP64 数值越界');
+            cursor += 8;
+          }
+        }
+        extra += 4 + length;
+      }
+      entries.push(entry);
     }
     pos = next;
   }
@@ -80,6 +106,15 @@ async function read(ref, limit) {
   return bytes;
 }
 
+// Some mod loaders tolerate JSON comments and trailing commas. Never edit quoted strings.
+function parseResource(text) {
+  try { return JSON.parse(text); } catch {
+    const strings = /"(?:[^"\\]|\\.)*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g;
+    const clean = text.replace(strings, token => token.startsWith('/') ? ' ' : token);
+    return JSON.parse(clean.replace(/"(?:[^"\\]|\\.)*"|,\s*(?=[}\]])/g, t => t.startsWith(',') ? '' : t));
+  }
+}
+
 function resultId(recipe) {
   const result = recipe.result ?? recipe.results ?? recipe.output;
   const value = Array.isArray(result) ? result[0] : result;
@@ -92,18 +127,27 @@ export async function mountPack(files, onProgress = () => {}) {
   const names = { zh_cn: new Map(), en_us: new Map() };
   const items = new Set(), textures = new Map(), models = new Map(), recipes = new Map();
   const languages = [], outputs = new Map(), failed = new WeakSet();
-  function fail(ref) {
+  const issues = [], definitions = new Map();
+  function fail(ref, error) {
     if (failed.has(ref)) return;
     failed.add(ref);
     stats.errors++;
+    if (issues.length < 200) issues.push(`${ref.file ? ref.file.name + ' → ' + ref.path : ref.webkitRelativePath || ref.name}：${error.message}`);
   }
   async function json(ref, limit = MiB) {
-    if (!ref || failed.has(ref)) return null;
-    try {
-      const obj = JSON.parse(decoder.decode(await read(ref, limit)));
-      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw Error('无效 JSON');
-      return obj;
-    } catch { fail(ref); return null; }
+    for (; ref; ref = ref.previous) {
+      if (failed.has(ref)) continue;
+      try {
+        const obj = parseResource(decoder.decode(await read(ref, limit)));
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw Error('无效 JSON');
+        return obj;
+      } catch (error) { fail(ref, error); }
+    }
+    return null;
+  }
+  function overlay(map, key, ref) {
+    ref.previous = map.get(key);
+    map.set(key, ref);
   }
   function register(ref) {
     const m = ref.path.match(/(?:^|\/)(assets|data)\/([a-z0-9_.-]+)\/([a-z0-9_./-]+)$/);
@@ -111,15 +155,21 @@ export async function mountPack(files, onProgress = () => {}) {
     const [, root, ns, path] = m;
     if (root === 'data') {
       const recipe = path.match(/^recipes?\/(.+)\.json$/);
-      if (recipe) recipes.set(`${ns}:${recipe[1]}`, ref);
+      if (recipe) overlay(recipes, `${ns}:${recipe[1]}`, ref);
       return;
     }
     const lang = path.match(/^lang\/(zh_cn|en_us)\.json$/);
     if (lang) languages.push([lang[1], ref]);
+    const definition = path.match(/^items\/(.+)\.json$/);
+    if (definition) {
+      const id = `${ns}:${definition[1]}`;
+      overlay(definitions, id, ref);
+      items.add(id);
+    }
     const model = path.match(/^models\/(.+)\.json$/), png = path.match(/^textures\/(.+)\.png$/);
     const key = model?.[1] ?? png?.[1];
     if (!key) return;
-    (model ? models : textures).set(`${ns}:${key}`, ref);
+    overlay(model ? models : textures, `${ns}:${key}`, ref);
     if (key.startsWith('item/')) items.add(`${ns}:${key.slice(5)}`);
   }
   const inputs = Array.from(files, file => {
@@ -144,7 +194,7 @@ export async function mountPack(files, onProgress = () => {}) {
         const entries = await directory(file);
         for (const entry of entries) register(entry);
         stats.archives++;
-      } catch { fail(file); }
+      } catch (error) { fail(file, error); }
     } else register({ file, path, size: file.size });
   }
   onProgress(`正在读取 ${languages.length} 份语言文件`);
@@ -197,33 +247,51 @@ export async function mountPack(files, onProgress = () => {}) {
     const [ns, path] = id.split(':');
     const vars = new Map();
     let key = `${ns}:item/${path}`;
+    const def = await json(definitions.get(id));
+    const choice = def?.model;
+    const modelId = resourceId(choice?.model || choice?.fallback?.model || choice?.models?.[0]?.model || choice?.on_false?.model);
+    if (models.has(modelId)) key = modelId;
     for (let depth = 0; depth < 12 && models.has(key); depth++) {
       const model = await json(models.get(key));
       if (!model) break;
       for (const [slot, value] of Object.entries(model.textures || {})) {
-        if (!vars.has(slot) && typeof value === 'string') vars.set(slot, value);
+        const texture = typeof value === 'string' ? value : value?.texture;
+        if (!vars.has(slot) && typeof texture === 'string') vars.set(slot, texture);
       }
       key = resourceId(model.parent);
     }
     const candidates = ['layer0', 'all', 'side', 'front', 'particle', ...vars.keys()];
-    let ref;
+    const sources = new Set();
     for (const slot of candidates) {
       let value = vars.get(slot);
       for (let depth = 0; depth < 12 && value?.startsWith('#'); depth++) value = vars.get(value.slice(1));
-      ref = textures.get(resourceId(value));
-      if (ref) break;
+      if (!value) continue;
+      const clean = value.replace(/^(.*:)?textures\//, '$1').replace(/\.png$/, '');
+      sources.add(textures.get(resourceId(clean)));
+      if (!clean.includes(':')) sources.add(textures.get(`${ns}:${clean}`));
     }
-    ref ||= textures.get(`${ns}:item/${path}`) || textures.get(`${ns}:block/${path}`);
-    if (!ref || failed.has(ref)) return '';
-    try {
-      const bytes = await read(ref, 4 * MiB);
-      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-      if (view.getUint32(0) !== 0x89504e47 || view.getUint32(4) !== 0x0d0a1a0a ||
-          view.getUint32(12) !== 0x49484452 || view.getUint32(16) * view.getUint32(20) > 16777216) {
-        throw Error('无效或过大的 PNG');
+    for (const folder of ['item','block','items','blocks']) sources.add(textures.get(`${ns}:${folder}/${path}`));
+    for (const source of sources) {
+      for (let ref = source; ref; ref = ref.previous) {
+        if (failed.has(ref)) continue;
+        try {
+          const bytes = await read(ref, 8 * MiB);
+          const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+          if (bytes.length < 45 || view.getUint32(0) !== 0x89504e47 || view.getUint32(4) !== 0x0d0a1a0a ||
+              view.getUint32(12) !== 0x49484452 || view.getUint32(16) * view.getUint32(20) > 16777216) {
+            throw Error('无效或过大的 PNG');
+          }
+          const url = `data:image/png;base64,${bytesToBase64(bytes)}`;
+          if (typeof Image !== 'undefined') {
+            const image = new Image();
+            image.src = url;
+            await image.decode();
+          }
+          return url;
+        } catch (error) { fail(ref, error); }
       }
-      return `data:image/png;base64,${bytesToBase64(bytes)}`;
-    } catch { fail(ref); return ''; }
+    }
+    return '';
   }
   const cache = new Map();
   async function icon(value) {
@@ -236,5 +304,5 @@ export async function mountPack(files, onProgress = () => {}) {
     return cache.get(id);
   }
   onProgress(`已索引 ${stats.items} 个物品、${stats.recipes} 个配方`);
-  return { stats, search, icon, itemName, recipe: id => json(recipes.get(resourceId(id))) };
+  return { stats, issues, search, icon, itemName, recipe: id => json(recipes.get(resourceId(id))) };
 }

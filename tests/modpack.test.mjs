@@ -12,6 +12,23 @@ function file(path, bytes) {
 }
 const archive = async (path, files) => file(path, await buildZip(Object.entries(files).map(([path, data]) => ({path, data}))));
 
+test('broken overlay falls back; modern item definitions and commented JSON resolve', async () => {
+  const jar = await archive('mods/demo.jar', {
+    'assets/demo/items/gem.json': '{"model":{"model":"demo:item/variant"}}',
+    'assets/demo/models/item/variant.json': '{/* note */"textures":{"layer0":"demo:icons/item",},}',
+    'assets/demo/textures/icons/item.png': Buffer.from(png, 'base64'),
+    'assets/demo/lang/en_us.json': '{"item.demo.gem":"https://example.com/", // comment\n}',
+    'data/demo/recipes/gem.json': '{"result":"demo:gem"}',
+  });
+  const idx = await mountPack([jar, file('resourcepacks/x/assets/demo/textures/icons/item.png','bad'),
+    file('datapacks/x/data/demo/recipe/gem.json','bad')]);
+  assert.equal(idx.itemName('demo:gem'), 'https://example.com/');
+  assert.equal(await idx.icon('demo:gem'), `data:image/png;base64,${png}`);
+  assert.equal((await idx.recipe('demo:gem')).result, 'demo:gem');
+  assert.equal(idx.stats.errors, 2);
+  assert.match(idx.issues.join(' '), /item\.png/);
+});
+
 test('JAR models, texture indirection, bilingual names and recipe output search', async () => {
   const jar = await archive('instance/mods/example.jar', {
     'assets/demo/lang/en_us.json': '{"item.demo.coin":"Gold Coin"}',
@@ -71,4 +88,27 @@ test('exact ID outranks substring hits and irrelevant folders are skipped', asyn
     assert.equal(hits.length, 50);
     assert.equal(idx.search(kind, 'a:coin', 100).length, 56);
   }
+});
+
+test('ZIP64 central directory records are accepted without whole-file reads', async () => {
+  const raw = Buffer.from(await buildZip([{path:'data/a/recipes/coin.json', data:'{"result":"a:coin"}'}]));
+  const end = raw.length - 22;
+  const size = raw.readUInt32LE(end + 12), start = raw.readUInt32LE(end + 16);
+  const record = Buffer.alloc(56), locator = Buffer.alloc(20), eocd = Buffer.from(raw.subarray(end));
+  record.writeUInt32LE(0x06064b50);
+  record.writeBigUInt64LE(44n, 4);
+  record.writeBigUInt64LE(1n, 24);
+  record.writeBigUInt64LE(1n, 32);
+  record.writeBigUInt64LE(BigInt(size), 40);
+  record.writeBigUInt64LE(BigInt(start), 48);
+  locator.writeUInt32LE(0x07064b50);
+  locator.writeBigUInt64LE(BigInt(end), 8);
+  locator.writeUInt32LE(1, 16);
+  eocd.writeUInt16LE(65535, 8);
+  eocd.writeUInt16LE(65535, 10);
+  eocd.writeUInt32LE(0xffffffff, 12);
+  eocd.writeUInt32LE(0xffffffff, 16);
+  const index = await mountPack([file('mods/zip64.jar', Buffer.concat([raw.subarray(0,end),record,locator,eocd]))]);
+  assert.equal(index.stats.errors,0);
+  assert.equal(index.search('recipe','')[0].id,'a:coin');
 });

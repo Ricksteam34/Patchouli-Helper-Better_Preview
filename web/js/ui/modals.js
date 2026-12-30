@@ -19,12 +19,14 @@ export function toast(message, kind = 'info', timeout = 2800) {
 /**
  * Opens a modal. Returns { close }.
  */
-export function modal({ title, body, footer = null, wide = false }) {
+// Better Preview · 2026-12-31: cancellation callback for file dialogs.
+export function modal({ title, body, footer = null, wide = false, onClose }) {
   const root = modalRoot();
   const backdrop = h('div', { class: 'modal-backdrop' });
   const close = () => {
     backdrop.remove();
     document.removeEventListener('keydown', onKey);
+    onClose?.();
   };
   const onKey = (event) => {
     if (event.key === 'Escape') {

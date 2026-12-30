@@ -671,6 +671,45 @@ check(
   JSON.stringify(coverageCheck.half),
 );
 
+// Exercise the real save action with a memory-backed file handle. Native picker
+// permissions still require a human gesture in a normal browser session.
+const saveCheck = await evaluate(`(async () => {
+  const previous = {directory:window.showDirectoryPicker, save:window.showSaveFilePicker};
+  const project = globalThis.__PATCHOULI_HELPER__.store.state.project;
+  const wait = () => new Promise(r => setTimeout(r, 180));
+  const name = project.modid + '-' + project.bookId + '.phbook';
+  let count = 0, stamp = 1, data = '{}';
+  const handle = {name, async getFile(){return {lastModified:stamp,size:data.length}},
+    async createWritable(){let pending;return {async write(text){pending=text},async close(){data=pending;stamp++;count++},async abort(){}}}};
+  window.showDirectoryPicker = async () => ({name:'fixture',async getFileHandle(){return handle}});
+  window.showSaveFilePicker = async () => handle;
+  const save = () => document.querySelector('[data-action=save-project]').click();
+  const button = text => [...document.querySelectorAll('.modal-foot button')].find(b => b.textContent === text);
+  try {
+    save();await wait();
+    const prompted = !!button('直接覆盖');
+    button('取消')?.click();await wait();
+    const cancelled = count === 0;
+    save();await wait();
+    const checkbox = document.querySelector('.modal-body input[type=checkbox]');
+    if (checkbox) checkbox.checked = true;
+    button('直接覆盖')?.click();
+    for (let i=0;i<15 && count<1;i++) await wait();
+    await wait();save();
+    for (let i=0;i<15 && count<2;i++) await wait();
+    const automatic = count === 2 && !button('直接覆盖');
+    stamp++;await wait();save();await wait();
+    const external = !!button('直接覆盖') && !!document.querySelector('.modal-body .warn-text');
+    button('取消')?.click();
+    return {prompted,cancelled,automatic,external,count};
+  } finally {
+    window.showDirectoryPicker=previous.directory;window.showSaveFilePicker=previous.save;
+    document.querySelector('.modal-head .icon-btn')?.click();
+  }
+})()`);
+check('覆盖保存提示和取消有效', saveCheck.prompted && saveCheck.cancelled, JSON.stringify(saveCheck));
+check('默认覆盖生效且外部修改重新确认', saveCheck.automatic && saveCheck.external, JSON.stringify(saveCheck));
+
 check('无未捕获异常', exceptions.length === 0, exceptions.slice(0, 3).join(' | '));
 check('无 console.error', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
 

@@ -20,6 +20,17 @@ export function installCatalog(refresh, toast) {
   const action = (text, onclick) => h('button', { type: 'button', class: 'btn', onclick }, text);
   const picker = h('input', { id: 'pack-files', type: 'file', webkitdirectory: true, multiple: true, hidden: true });
   const status = h('div', { role: 'status', class: 'catalog-status' });
+  const summary = h('summary');
+  const details = h('pre', {style: {whiteSpace:'pre-wrap', overflowWrap:'anywhere', maxHeight:'150px', overflow:'auto'}});
+  const report = h('details', {hidden:true}, summary, details);
+  let reported = 0;
+  function updateIssues(index) {
+    const count = index?.stats.errors || 0;
+    reported = count;
+    report.hidden = !count;
+    summary.textContent = `读取异常 ${count} 处 · 展开查看路径和原因（最多 200 条）`;
+    details.textContent = index?.issues.join('\n') || '';
+  }
   const query = h('input', { type: 'search', placeholder: '输入 ID、中文名或英文名', 'aria-label': '搜索图鉴' });
   const list = h('div', { class: 'catalog-list' });
   const close = action('关闭', () => dialog.close());
@@ -30,13 +41,14 @@ export function installCatalog(refresh, toast) {
   const hint = h('div');
   const dialog = h('dialog', { id: 'catalog', 'aria-label': '整合包图鉴' },
     h('div', { class: 'catalog-bar' }, h('strong', {}, '整合包图鉴'), mount, unmount, close),
-    status, h('div', { class: 'catalog-bar' }, items, recipes, query), hint, list);
+    status, report, h('div', { class: 'catalog-bar' }, items, recipes, query), hint, list);
   dialog.append(picker);
   document.body.append(dialog);
   let kind = 'item', target = null, busy = false;
   function describe() {
     const s = pack?.stats;
-    status.textContent = s ? `${s.archives} 个归档 · ${s.items} 个物品 · ${s.recipes} 个配方 · ${s.errors} 处读取异常` :
+    updateIssues(pack);
+    status.textContent = s ? `${s.archives} 个归档 · ${s.items} 个物品 · ${s.recipes} 个配方` :
       '选择整合包根目录或 mods 文件夹。文件仅在本机读取，不上传、不写入工程；刷新后需重新挂载。';
     unmount.hidden = !pack;
     mount.textContent = pack ? '更换文件夹' : '选择文件夹';
@@ -77,6 +89,7 @@ export function installCatalog(refresh, toast) {
         kind === 'recipe' && output ? h('small', {}, `→ ${output}`) : null);
       list.append(row);
       if (output) pack.icon(output).then(src => {
+        if (row.isConnected && !busy && pack.stats.errors !== reported) updateIssues(pack);
         if (src && row.isConnected) tile.replaceChildren(h('img', { src, alt: '' }));
       });
     }
@@ -109,6 +122,7 @@ export function installCatalog(refresh, toast) {
     busy = mount.disabled = unmount.disabled = true;
     try {
       const index = await mountPack(files, text => { status.textContent = text; });
+      updateIssues(index);
       if (!index.stats.items && !index.stats.recipes) throw Error(`未发现物品或配方（${index.stats.errors} 处读取异常），请检查目录或浏览器版本。`);
       pack = index;
       refresh(); describe();
