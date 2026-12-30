@@ -1,4 +1,5 @@
-// Better Preview fork · modified 2026-12-30 by Ricksteam34.
+// Better Preview fork · modified 2026-12-31 by Ricksteam34.
+import { getPack } from './catalog.js';
 // Right column: a book-like two page spread preview, plus a JSON inspector.
 
 import { h, base64ToBytes } from '../util.js';
@@ -450,7 +451,8 @@ export function renderBookPreview(host, options) {
     });
     lines.forEach((row, j) => mcLine(g, row, X, 18 + top + j * 9 * scale, scale, hit));
   }
-  function slot(xx, yy, id, size = 16) {
+  const pack = getPack();
+  function slot(xx, yy, id, size = 16, origin = X) {
     let k = String(id || '?')
         .split(',')[0]
         .split('#')
@@ -464,12 +466,39 @@ export function renderBookPreview(host, options) {
     if (src?.base64)
       rect(
         h('img', { src: 'data:image/png;base64,' + src.base64, title: k }),
-        X + xx,
+        origin + xx,
         18 + yy,
         size,
         size,
       );
+    else if (pack && k) {
+      const tile = rect(h('span', { class: 'pack-slot', title: `${pack.itemName(k)} · ${k}` }, k.split(':').pop()[0]?.toUpperCase()), origin + xx, 18 + yy, size, size);
+      pack.icon(k).then(url => {
+        if (url && stage.isConnected) tile.replaceChildren(h('img', { src: url, alt: k }));
+      });
+    }
     else if (k) label(k.split(':').pop()[0]?.toUpperCase(), yy + (size - 8) / 2, ink, xx, size);
+  }
+  // Capture page origin before the synchronous renderer moves to the right page.
+  async function drawIngredients(id, craft, yy, origin) {
+    const recipe = await pack.recipe(id);
+    if (!recipe || !stage.isConnected) return;
+    function put(x, y, value) {
+      const one = Array.isArray(value) ? value[0] : value;
+      const key = typeof one === 'string' ? one : one?.id || one?.item;
+      if (typeof key === 'string' && key && !key.startsWith('#')) slot(x, yy + y, key, 16, origin);
+    }
+    if (craft) {
+      for (let i = 0; i < 9; i++) {
+        const col = i % 3, row = Math.floor(i / 3);
+        const symbol = recipe.pattern?.[row]?.[col];
+        put(10 + col * 19, 5 + row * 19, symbol ? recipe.key?.[symbol] : recipe.ingredients?.[i]);
+      }
+      put(86, 24, recipe.result ?? recipe.results);
+    } else {
+      put(13, 8, recipe.ingredient ?? recipe.base);
+      put(85, 8, recipe.result ?? recipe.results);
+    }
   }
   function page(v, index) {
     if (!v) {
@@ -531,6 +560,7 @@ export function renderBookPreview(host, options) {
         top = 40;
         label(
           title ||
+            pack?.itemName(data.item)?.split(':').pop() ||
             String(data.item || '')
               .split(':')
               .pop(),
@@ -538,7 +568,7 @@ export function renderBookPreview(host, options) {
         art.recipe(0, 102, 66, 26, X + 25, 28);
         slot(50, 15, data.item);
         hit(X + 49, 31, 18, 18, String(data.item || ''));
-        placeholder = !p.assets?.some(
+        placeholder = !pack && !p.assets?.some(
           (t) => t.path === String(data.item).replace(':', ':textures/item/') + '.png',
         );
         break;
@@ -607,6 +637,7 @@ export function renderBookPreview(host, options) {
           if (craft) art.recipe(0, 0, 100, 62, X + 7, 20 + yy);
           else art.recipe(11, 71, 96, 24, X + 9, 22 + yy);
           hit(X, yy + 20, 116, step - 12, id);
+          if (pack && id) drawIngredients(id, craft, yy, X);
         }
         break;
       }

@@ -1133,6 +1133,11 @@ function checkBrowserSupport() {
   console.warn('[patchouli-helper] 缺少特性:', missing, '| UA:', navigator.userAgent);
 }
 
+// Better Preview · 2026-12-31: session resources and field documentation.
+import { installCatalog } from './ui/catalog.js';
+import { installFieldTips } from './ui/field-tips.js';
+installCatalog(() => render('field'), toast);
+installFieldTips();
 checkBrowserSupport();
 setupSplitters();
 window.addEventListener('resize', () => {

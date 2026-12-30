@@ -1,4 +1,5 @@
-// Better Preview fork · modified 2026-12-30 by Ricksteam34.
+// Better Preview fork · modified 2026-12-31 by Ricksteam34.
+import { addLookup, getPack } from './catalog.js';
 // Generic form fields generated from schema.js definitions.
 
 import { h, uid } from '../util.js';
@@ -36,7 +37,7 @@ function translationState(holder, key, lang) {
 export function itemTile(id, size = 20) {
   const text = String(id || '?');
   const short = text.replace(/^[a-z0-9_]+:/, '').replace(/_/g, ' ');
-  return h(
+  const tile = h(
     'span',
     {
       class: 'item-tile',
@@ -50,6 +51,10 @@ export function itemTile(id, size = 20) {
     },
     (short[0] || '?').toUpperCase(),
   );
+  getPack()?.icon(text).then(src => {
+    if (src) tile.replaceChildren(h('img', { src, width: size, height: size, alt: '' }));
+  });
+  return tile;
 }
 
 const labelOf = (field) =>
@@ -180,6 +185,7 @@ export function renderField(field, ctx) {
         fire('field');
       });
       wrapper.appendChild(input);
+      addLookup(wrapper, input, field.key);
       if (field.help) wrapper.appendChild(h('div', { class: 'help' }, field.help));
       return wrapper;
     }
