@@ -1,3 +1,4 @@
+// Better Preview fork · modified 2026-12-30 by Ricksteam34.
 // Application bootstrap: state, rendering pipeline, actions and export flows.
 
 import { h, downloadBlob, clamp, bytesToBase64 } from './util.js';
@@ -132,6 +133,7 @@ function renderPreviewPanel() {
     project: state.project,
     state,
     profile: getProfile(state.project.profileId),
+    store,
     onSelect: (selection) => store.setUi({ selection, previewPage: 0 }, 'selection'),
   };
   if (state.ui.previewMode === 'json') {

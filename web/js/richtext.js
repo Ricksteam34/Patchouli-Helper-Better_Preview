@@ -1,3 +1,4 @@
+// Better Preview fork · modified 2026-12-30 by Ricksteam34.
 // Patchouli text formatting (`BookTextParser` semantics).
 //
 // Codes (verified against the 1.20.1 / 1.21.x sources):
@@ -64,7 +65,7 @@ function closeTag(style) {
  */
 export function renderRichText(source, options = {}) {
   const { macros = {} } = options;
-  const text = expandMacros(String(source ?? ''), macros);
+  const text = expandMacros(String(source ?? ''), macros).replace(/<br>/g, '$(br)');
   const stack = [];
   let out = '';
   let buffer = '';
@@ -135,6 +136,7 @@ export function renderRichText(source, options = {}) {
     }
     if (code === 'nocolor') {
       flush();
+      open({ type: 'color', value: 'var(--mc-base)' });
       colorBase = null;
       continue;
     }

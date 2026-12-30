@@ -1,3 +1,5 @@
+// Better Preview fork · modified 2026-12-30 by Ricksteam34.
+import { mcThemes } from './preview.js';
 // Center column: every editing form (book / category / entry / pages).
 
 import { h } from '../util.js';
@@ -185,6 +187,7 @@ function renderBookEditor(inner, ctx) {
   bookBody.appendChild(sectionTitle('基础'));
   bookBody.appendChild(renderFields(BOOK_FIELDS.identity, { holder: project.book, lang, project, onChange: () => store.notifyEdit() }));
   bookBody.appendChild(sectionTitle('外观'));
+  bookBody.appendChild(mcThemes(project, store));
   bookBody.appendChild(renderFields(BOOK_FIELDS.appearance, { holder: project.book, lang, project, onChange: () => store.notifyEdit() }));
   bookBody.appendChild(sectionTitle('行为'));
   bookBody.appendChild(renderFields(BOOK_FIELDS.behaviour, { holder: project.book, lang, project, onChange: () => store.notifyEdit() }));

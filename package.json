@@ -1,12 +1,13 @@
 {
-    "name": "patchouli-helper",
+    "name": "patchouli-helper-better-preview",
     "private": true,
-    "version": "0.1.7",
-    "description": "Visual editor for Minecraft Patchouli guide books (Forge 1.20.1 / NeoForge 1.21.1)",
+    "repository": "github:Ricksteam34/Patchouli-Helper-Better_Preview",
+    "version": "0.2.0",
+    "description": "Better Preview fork of the visual editor for Minecraft Patchouli guide books (Forge 1.20.1 / NeoForge 1.21.1)",
     "type": "module",
     "scripts": {
         "dev": "node scripts/start-web.mjs",
-        "test": "node --test tests/core.test.mjs",
+        "test": "node --test tests/core.test.mjs tests/preview.test.mjs",
         "build:html": "node scripts/build-html.mjs",
         "ui:check": "node scripts/ui-check.mjs http://127.0.0.1:4173/ ui-check.png",
         "check:html": "node scripts/ui-check.mjs dist/Patchouli-Helper.html ui-check.png"

@@ -145,16 +145,16 @@ const safeEval = async (expression) => {
 const layout = await evaluate(`(() => {
   const tree = document.querySelectorAll('#tree .tree-node').length;
   const editor = document.getElementById('editor');
-  const book = document.querySelector('#preview-body .book');
+  const book = document.querySelector('#preview-body .mc-stage');
   return {
     title: document.title,
     treeNodes: tree,
     editorCards: editor.querySelectorAll('.card').length,
-    bookPages: book ? book.querySelectorAll('.book-page').length : 0,
+    bookPages: book ? book.querySelectorAll('canvas').length : 0,
     bookText: book ? book.innerText.slice(0, 120) : '',
     bookRect: book ? (() => { const r = book.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; })() : null,
-    pageBg: book ? getComputedStyle(book.querySelector('.book-page')).backgroundColor : '',
-    pageTextLen: book ? book.querySelector('.book-page .page-body')?.innerText.length : 0,
+    pageBg: book ? book.querySelector('.mc-paper').getContext('2d').getImageData(300, 350, 1, 1).data.join(',') : '',
+    pageTextLen: book ? JSON.parse(book.querySelector('canvas').dataset.left).lines.join('').length : 0,
     langButtons: document.querySelectorAll('#lang-switch button').length,
     problemBadge: document.getElementById('problem-count')?.textContent,
     status: document.getElementById('status-project')?.textContent,
@@ -166,7 +166,7 @@ check('侧栏渲染分类/条目', layout.treeNodes >= 2, `nodes=${layout.treeNo
 check('编辑器渲染卡片', layout.editorCards >= 3, `cards=${layout.editorCards}`);
 check('预览渲染双页', layout.bookPages === 2, `pages=${layout.bookPages}`);
 check('书页尺寸合理', (layout.bookRect?.w || 0) > 380 && (layout.bookRect?.h || 0) > 250, JSON.stringify(layout.bookRect));
-check('书页为羊皮纸底色', /246,\s*233,\s*201/.test(layout.pageBg || ''), layout.pageBg);
+check('书页纹理已绘制', layout.pageBg?.endsWith(',255'), layout.pageBg);
 check('首页有正文', (layout.pageTextLen || 0) > 10, `chars=${layout.pageTextLen}`);
 check('语言切换按钮', layout.langButtons >= 2, `buttons=${layout.langButtons}`);
 check('状态栏显示书 id', Boolean(layout.status), layout.status);
@@ -269,13 +269,13 @@ const allTypesResult = await safeEval(`(async () => {
   // go back to the book tab and show a structured page (recipe) in the spread
   document.querySelector('#preview-tabs .tab[data-preview="book"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
   await new Promise((r) => setTimeout(r, 200));
-  const spreads = document.querySelectorAll('#preview-body .book-page').length;
+  const spreads = document.querySelectorAll('#preview-body .mc-stage canvas').length;
   await new Promise((r) => setTimeout(r, 300));
   return {
     types: types.length,
-    blocks: document.querySelectorAll('#preview-body .book-block').length,
+    blocks: document.querySelectorAll('#preview-body canvas[data-right-type]').length,
     pageCards: document.querySelectorAll('.page-card').length,
-    pageTitle: document.querySelector('#preview-body .page-title')?.innerText || '',
+    pageTitle: document.querySelector('#preview-body canvas')?.dataset.leftType || '',
     spreads,
   };
 })()`);
@@ -298,7 +298,7 @@ const splitterInfo = await evaluate(`(() => {
     x: Math.round(r.x + r.width / 2),
     y: Math.round(r.y + 60),
     previewWidth: document.querySelector('.preview').getBoundingClientRect().width,
-    bookWidth: document.querySelector('.book')?.getBoundingClientRect().width || 0,
+    bookWidth: document.querySelector('.mc-stage')?.getBoundingClientRect().width || 0,
   };
 })()`);
 
@@ -312,7 +312,7 @@ if (splitterInfo.count === 2) {
   await sleep(350);
   splitterAfter = await evaluate(`(() => ({
     previewWidth: document.querySelector('.preview').getBoundingClientRect().width,
-    bookWidth: document.querySelector('.book')?.getBoundingClientRect().width || 0,
+    bookWidth: document.querySelector('.mc-stage')?.getBoundingClientRect().width || 0,
     stored: localStorage.getItem('patchouli-helper:layout'),
   }))()`);
   // reset the layout again
@@ -337,7 +337,7 @@ check('分栏位置会记住', Boolean(splitterAfter?.stored) || splitterAfter =
 await send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 600, deviceScaleFactor: 1, mobile: false });
 await sleep(450);
 const smallScreen = await evaluate(`(() => {
-  const r = document.querySelector('#preview-body .book')?.getBoundingClientRect();
+  const r = document.querySelector('#preview-body .mc-stage')?.getBoundingClientRect();
   return r ? { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), vw: innerWidth, vh: innerHeight } : null;
 })()`);
 await send('Emulation.clearDeviceMetricsOverride');
@@ -516,7 +516,7 @@ const multiLang = await evaluate(`(async () => {
   const firstEntry = document.querySelector('#tree .tree-entry');
   firstEntry?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   await new Promise((r) => setTimeout(r, 350));
-  const bookText = document.querySelector('#preview-body .book')?.innerText || '';
+  const bookText = document.querySelector('#preview-body canvas')?.dataset.left || '';
   return { lang: document.getElementById('status-lang')?.textContent, bookText: bookText.replace(/\\s+/g, ' ').slice(0, 120) };
 })()`);
 check(

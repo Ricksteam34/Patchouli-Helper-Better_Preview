@@ -1,13 +1,15 @@
+// Better Preview fork · modified 2026-12-30 by Ricksteam34.
 // Rich text editor: textarea + Patchouli formatting toolbar + live render.
 
 import { h } from '../util.js';
-import { applyFormat, renderRichText } from '../richtext.js';
+import { mcMini } from './preview.js';
+import { applyFormat } from '../richtext.js';
 import { FORMAT_SHORTCUTS, COLOR_PRESETS } from '../schema.js';
 
 /**
  * @param {{value: string, onChange: (value: string) => void, rows?: number, placeholder?: string}} options
  */
-export function richTextEditor({ value = '', onChange, rows = 8, placeholder = '' }) {
+export function richTextEditor({ project, value = '', onChange, rows = 8, placeholder = '' }) {
   const textarea = h('textarea', {
     rows,
     placeholder,
@@ -17,7 +19,7 @@ export function richTextEditor({ value = '', onChange, rows = 8, placeholder = '
 
   const preview = h('div', { class: 'rte-preview rich' });
   const updatePreview = () => {
-    preview.innerHTML = renderRichText(textarea.value, {});
+    mcMini(preview, textarea.value, project);
   };
 
   const wrapper = h('div', { class: 'rte' });

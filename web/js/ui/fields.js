@@ -1,3 +1,4 @@
+// Better Preview fork · modified 2026-12-30 by Ricksteam34.
 // Generic form fields generated from schema.js definitions.
 
 import { h, uid } from '../util.js';
@@ -87,6 +88,7 @@ export function renderField(field, ctx) {
       wrapper.appendChild(labelOf(field));
       wrapper.appendChild(
         richTextEditor({
+          project: ctx.project,
           value: current,
           rows: field.rows || 8,
           placeholder: field.placeholder || '',

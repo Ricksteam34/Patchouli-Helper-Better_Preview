@@ -62,6 +62,9 @@ const stamp = new Date()
   .slice(2);
 
 const script = [
+  '    <script type="text/plain" id="license-notices">',
+  ...(await Promise.all(['THIRD_PARTY_NOTICES.md', 'LICENSE', 'licenses/Unifont-OFL.txt', 'licenses/Patchouli-CC-BY-NC-SA-3.0.txt'].map(read))),
+  '    </script>',
   '    <script>',
   `    /*! Patchouli Helper 单文件版 build ${stamp}（由 scripts/build-html.mjs 生成，请勿手改） */`,
   `    window.__BUILD__ = ${JSON.stringify(stamp)};`,

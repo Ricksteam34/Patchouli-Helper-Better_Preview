@@ -7,7 +7,7 @@
 ```bash
 npm ci
 npm run build:html
-# → dist/Patchouli-Helper.html （约 177 KB）
+# → dist/Patchouli-Helper.html （约 3.2 MiB）
 ```
 
 打包过程（`scripts/build-html.mjs`）：
@@ -15,7 +15,7 @@ npm run build:html
 1. `esbuild` 把 `web/js/main.js` 及其依赖打成单个 IIFE（`minify: true`）
 2. 读取 `web/index.html`，把 `<link rel="stylesheet">` / `<link rel="icon">` / `<script type="module">`
    换成内联的 `<style>` / data-URI 图标 / `<script>`
-3. 写出单个 `.html`
+3. 内嵌 `web/js/preview-assets.js` 的图集、点阵字形和许可证，写出单个 `.html`。无需本地游戏或 JAR。
 
 > 注意：替换必须用函数形式 `replace(x, () => js)`。压缩后的 JS 里含有 `$&`、`$'` 等序列，
 > 直接传字符串会被 `String.replace` 当成占位符展开，把匹配到的文本（例如 `</body>`）插进脚本里。
@@ -34,10 +34,12 @@ npm run dev          # 本地 http://127.0.0.1:4173
 ## 校验
 
 ```bash
-npm test             # 19 项核心单测
+npm test             # 核心与预览单测
 npm run dev &        # 起服务器
 npm run ui:check     # 界面断言（http）
 npm run check:html   # 界面断言（file:// 单文件产物）
 ```
 
 > 上面几处数字（体积、单测数、断言数）以发布物实测为准：改完记得同时更新 README 与本文。
+
+发布时请一并附上源码链接、第三方声明和许可证。版本号来自 `package.json`，同步更新锁文件和 `docs/release-notes-vX.Y.Z.md`。
