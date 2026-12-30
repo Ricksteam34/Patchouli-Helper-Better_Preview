@@ -1,8 +1,9 @@
 # ---- 依赖与构建产物 ----
 node_modules/
 dist/*
-# 单文件版是发布物，单独放行（约 155KB）
+# 单文件版是发布物，单独放行（约 3.3 MiB）
 !dist/Patchouli-Helper.html
+release/
 
 # ---- 本地验证 / 调试产物 ----
 ui-check*.png

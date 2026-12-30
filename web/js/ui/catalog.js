@@ -1,10 +1,13 @@
 // Read-only session catalog. Nothing here is part of the project or its export.
-import { mountPack } from '../modpack.js';
+import { createCatalogResources } from '../catalog-resources.js';
 import { h, debounce } from '../util.js';
 
 let pack = null;
+const resources = createCatalogResources();
 export const getPack = () => pack;
 let openCatalog;
+let openCore;
+export const chooseCore = () => openCore();
 
 export function addLookup(wrapper, input, key) {
   const recipe = /^(recipe|recipe2)$/.test(key);
@@ -19,6 +22,7 @@ export function addLookup(wrapper, input, key) {
 export function installCatalog(refresh, toast) {
   const action = (text, onclick) => h('button', { type: 'button', class: 'btn', onclick }, text);
   const picker = h('input', { id: 'pack-files', type: 'file', webkitdirectory: true, multiple: true, hidden: true });
+  const corePicker = h('input', { id:'core-files', type:'file', accept:'.jar,.zip', multiple:true, hidden:true });
   const status = h('div', { role: 'status', class: 'catalog-status' });
   const summary = h('summary');
   const details = h('pre', {style: {whiteSpace:'pre-wrap', overflowWrap:'anywhere', maxHeight:'150px', overflow:'auto'}});
@@ -35,23 +39,32 @@ export function installCatalog(refresh, toast) {
   const list = h('div', { class: 'catalog-list' });
   const close = action('关闭', () => dialog.close());
   const mount = action('选择文件夹', () => picker.click());
-  const unmount = action('卸载', () => { pack = null; refresh(); describe(); draw(); });
+  const coreMount = action('导入原版核心 JAR', () => corePicker.click());
+  coreMount.id = 'catalog-core-mount';
+  const unmount = action('卸载整合包', () => replace('folder', []));
+  const coreUnmount = action('移除核心', () => replace('core', []));
+  coreUnmount.id = 'catalog-core-remove';
+  const coreHint = h('p', {class:'catalog-status'}, '选择与整合包相同版本的客户端 JAR（通常在 .minecraft/versions/<版本>/<版本>.jar）。服务端核心可补充配方，但通常不含贴图。原版核心常只含英文名；中文名需本地资源包提供。多选会一起替换此前导入的核心，文件仅本机读取。');
   const items = action('物品', () => switchTo('item'));
   const recipes = action('配方', () => switchTo('recipe'));
   const hint = h('div');
   const dialog = h('dialog', { id: 'catalog', 'aria-label': '整合包图鉴' },
-    h('div', { class: 'catalog-bar' }, h('strong', {}, '整合包图鉴'), mount, unmount, close),
-    status, report, h('div', { class: 'catalog-bar' }, items, recipes, query), hint, list);
-  dialog.append(picker);
+    h('div', { class: 'catalog-bar' }, h('strong', {}, '整合包图鉴'), mount, coreMount, close),
+    h('div', {class:'catalog-bar'}, unmount, coreUnmount),
+    status, coreHint, report, h('div', { class: 'catalog-bar' }, items, recipes, query), hint, list);
+  dialog.append(picker, corePicker);
   document.body.append(dialog);
   let kind = 'item', target = null, busy = false;
   function describe() {
     const s = pack?.stats;
     updateIssues(pack);
-    status.textContent = s ? `${s.archives} 个归档 · ${s.items} 个物品 · ${s.recipes} 个配方` :
-      '选择整合包根目录或 mods 文件夹。文件仅在本机读取，不上传、不写入工程；刷新后需重新挂载。';
-    unmount.hidden = !pack;
-    mount.textContent = pack ? '更换文件夹' : '选择文件夹';
+    const sources = resources.sources;
+    status.textContent = s ? `${s.archives} 个归档 · ${s.items} 个物品 · ${s.recipes} 个配方 · 核心 ${sources.cores.join('、') || '未单独导入'}` :
+      '可先导入原版核心 JAR，或选择整合包根目录 / mods 文件夹。资源不上传、不写入工程，刷新后需重新挂载。';
+    unmount.hidden = !sources.folders;
+    coreUnmount.hidden = !sources.cores.length;
+    mount.textContent = sources.folders ? '更换文件夹' : '选择文件夹';
+    coreMount.textContent = sources.cores.length ? '更换原版核心 JAR' : '导入原版核心 JAR';
   }
   function switchTo(next) {
     kind = next;
@@ -115,21 +128,27 @@ export function installCatalog(refresh, toast) {
   };
   document.getElementById('pack-search').onclick = () => openCatalog('item');
   document.getElementById('pack-mount').onclick = () => { openCatalog('item'); if (!busy) picker.click(); };
-  picker.onchange = async () => {
-    if (!picker.files.length || busy) return;
-    const files = Array.from(picker.files);
-    picker.value = '';
-    busy = mount.disabled = unmount.disabled = true;
+  openCore = () => { openCatalog('item'); if (!busy) corePicker.click(); };
+  async function replace(group, files) {
+    if (busy) return;
+    busy = true;
+    const controls = [mount, unmount, coreMount, coreUnmount];
+    controls.forEach(button => { button.disabled = true; });
     try {
-      const index = await mountPack(files, text => { status.textContent = text; });
-      updateIssues(index);
-      if (!index.stats.items && !index.stats.recipes) throw Error(`未发现物品或配方（${index.stats.errors} 处读取异常），请检查目录或浏览器版本。`);
-      pack = index;
+      pack = await resources.replace(group, files, text => { status.textContent = text; });
       refresh(); describe();
-      if (dialog.open) draw(); else toast('整合包已挂载', 'ok');
+      if (dialog.open) draw(); else toast('图鉴资源已更新', 'ok');
     } catch (error) {
       status.textContent = error.message + (pack ? ' 已保留上次挂载。' : '');
       if (!dialog.open) toast(status.textContent, 'err');
-    } finally { busy = mount.disabled = unmount.disabled = false; }
-  };
+    } finally { busy = false; controls.forEach(button => { button.disabled = false; }); }
+  }
+  function select(group, input) {
+    if (!input.files.length || busy) return;
+    const files = Array.from(input.files);
+    input.value = '';
+    return replace(group, files);
+  }
+  picker.onchange = () => select('folder', picker);
+  corePicker.onchange = () => select('core', corePicker);
 }

@@ -1,6 +1,6 @@
 # Patchouli Helper · Better Preview
 
-[下载最新版](https://github.com/Ricksteam34/Patchouli-Helper-Better_Preview/releases/latest) · [更新日志](docs/release-notes-v0.2.0.md) · [第三方资源与许可](THIRD_PARTY_NOTICES.md)
+[下载 v0.3.0](https://github.com/Ricksteam34/Patchouli-Helper-Better_Preview/releases/tag/v0.3.0) · [下载单文件 HTML](https://github.com/Ricksteam34/Patchouli-Helper-Better_Preview/releases/download/v0.3.0/Patchouli-Helper.html) · [更新日志](docs/release-notes-v0.3.0.md) · [第三方资源与许可](THIRD_PARTY_NOTICES.md)
 
 由 **Ricksteam34** 维护的非官方预览增强分支，基于 [Colin1456/Patchouli-Helper](https://github.com/Colin1456/Patchouli-Helper/tree/391a7fc) v0.1.7。保留上游提交历史、编辑与导出功能。本分支的版本与发布独立于上游和 Patchouli 模组。
 
@@ -13,15 +13,28 @@
 - 中文使用内嵌点阵字形。双页独立计算换行与缩小比例；拖动分栏不会改变断行，⤢ 可切换适应窗口与 4× 视图。
 - 这是排版预览，不运行 Minecraft。缺失的物品、配方内容、实体和自定义模板可能显示占位符。资源包字体、按键、标点、英文宽度和其他模组版本会影响最终结果，请在目标整合包复核。
 
-## 本地整合包图鉴（main 分支）
+## v0.3.0 本地整合包与原版图鉴
 
 1. 用新版 Chrome / Edge 打开本地构建的 HTML。点「挂载整合包」，选择实例目录或单独的 `mods` 目录。文件夹授权提示来自浏览器；编辑器只在本机读取，不执行模组、不上传文件。刷新后需重新选择。
 2. 在「图鉴」切换物品和配方，按 ID、中文或英文名称搜索。配方也能按产物搜索。点结果复制 ID；从图标、物品、配方等字段旁的「查找」进入，点结果直接回填。悬停字段标签查看格式和用途。
-3. 挂载时建立语言和配方索引，显示时按需读取模型和 PNG。图鉴内可更换或卸载；工程和导出包只保留选定的 ID，不附带模组资源。
+3. 在「导入 → 导入 Minecraft 原版核心 JAR（图鉴）」或图鉴内「导入原版核心 JAR」选择当前 MC 版本的客户端核心。可单独导入，也可在挂载整合包之后导入。多选可同时添加客户端和服务端核心，每次选择替换此前手动导入的核心列表。
+4. 挂载时建立语言和配方索引，显示时按需读取模型和 PNG。核心与整合包可分别更换、移除；导入失败保留上次挂载。工程和导出包只保留选定的 ID，不附带游戏或模组资源。
+
+### 选择哪个核心文件
+
+| 文件 | 用途 |
+|---|---|
+| `.minecraft/versions/<版本>/<版本>.jar` 或启动器对应版本的客户端 JAR | 原版物品 ID、模型代表纹理、英文名与静态配方 |
+| 对应版本服务端 JAR，包括 `META-INF/versions` 内层包装格式 | 补充原版配方，通常不含物品贴图 |
+| Forge/NeoForge 安装器、启动器、libraries 中的加载器 JAR | 通常不含原版资源，请改选实际游戏客户端核心 |
+
+选择与整合包相同的 MC 版本。原版核心常只带 `en_us`，中文名需要本地资源包中的 `assets/minecraft/lang/zh_cn.json`。本工具不会联网下载游戏资源，也不读取启动器的哈希对象语言缓存。导入服务端后仍缺图标时，请补选客户端核心。
+
+覆盖优先级从低到高为目录中的 `versions` JAR、手动导入的核心、模组 JAR、散装资源、`resourcepacks` / `datapacks` 覆盖。同级后者优先。目录挂载不判断游戏实际启用列表，请只选择需要的实例与覆盖包。
 
 支持普通 ZIP/JAR 及 ZIP64 中央目录，兼容带注释/尾逗号的资源 JSON 和新版 `assets/<mod>/items` 定义。损坏的高优先级贴图或 JSON 会回退到可用的低优先级资源；图鉴中的「读取异常」可展开查看文件路径和原因。
 
-静态索引不等于游戏注册表。未启用的资源包、数据包也可能被读到；动态配方、标签替代项和自定义渲染不保证支持。物品模型以代表纹理显示，配方槽位为近似预览。没有原版客户端资源时，部分 `minecraft:` 图标可能缺失。超大资源会按大小上限跳过并报告。
+静态索引不等于游戏注册表。未启用的资源包、数据包也可能被读到；动态配方、标签替代项和自定义渲染不保证支持。物品模型以代表纹理显示，配方槽位为近似预览。超大资源会按大小上限跳过并报告；服务端内层核心解压上限为 256 MiB。基本预览可离线运行；直接覆盖保存和压缩资源读取建议使用最新 Chrome / Edge。
 
 ## 编辑器功能
 
@@ -37,7 +50,7 @@
 
 ### 方式一：双击单文件（推荐）
 
-下载 [`dist/Patchouli-Helper.html`](dist/Patchouli-Helper.html)（约 3.2 MiB），**双击用浏览器打开即可**。
+下载 [v0.3.0 Release](https://github.com/Ricksteam34/Patchouli-Helper-Better_Preview/releases/tag/v0.3.0) 附件中的 HTML 或 ZIP（单文件 HTML 约 3.3 MiB），**双击用浏览器打开即可**。
 CSS / JS / 图标全部内联在这一个文件里，不需要安装、不需要 Node、断网也能用，换电脑只拷这一个文件。
 
 - 工程自动存在浏览器 `localStorage`；重要工程请用顶栏「保存」写入 `.phbook` 文件。支持打开已有 `.phbooks` 文件并保留扩展名。
@@ -72,6 +85,9 @@ npm run build:html   # → dist/Patchouli-Helper.html
 | 校验 | 缺字段、分类引用不存在、id 非法或含 `en_us`、图片路径没带 `textures/`、`campfire_cooking` 拼错、multiblock 二选一…… 点条目直接跳转 |
 | 导入 | **一键从 `.jar` / `.zip` 导入**（模组 jar、资源包、数据包都行，自动找 `patchouli_books`、多语言与图片一并还原）；也可选一个 `assets/` 或 `data/` 目录 |
 | 导出 | 资源包 zip（自动附带数据包 zip）、**导回原模组 jar**（只替换本书文件，其余字节原样保留）、整书 JSON 查看、当前页 JSON 复制 |
+| 图鉴 | 整合包目录与原版核心 JAR 分别挂载，物品/配方 ID 与名称搜索、图标按需读取、字段查找回填、异常明细 |
+| 保存 | `.phbook` / `.phbooks` 文件关联、覆盖确认、默认覆盖、外部修改提醒与另存为 |
+| 界面 | 原创像素魔典图标、Minecraft / Patchouli 风格控件、字段悬停与键盘焦点说明 |
 
 ### 改完直接导回 jar（v0.1.5 起）
 
@@ -126,6 +142,8 @@ Patchouli 的书**声明** `book.json` 在 `data/<modid>/patchouli_books/<book>/
 | 快捷键 | 作用 |
 |---|---|
 | `Ctrl/Cmd + S` | 保存工程（`.phbook`） |
+| `Ctrl/Cmd + Shift + S` | 工程另存为 |
+| Shift+点击「保存」 | 重新设置覆盖偏好 |
 | `Ctrl/Cmd + Z` / `Ctrl + Y` | 撤销 / 重做 |
 | `Ctrl/Cmd + E` | 导出资源包 zip |
 | 拖动两条竖线 | 调整侧栏 / 预览宽度（双击复位） |
@@ -139,13 +157,14 @@ web/                 前端源码（无打包器，ES modules）
   index.html
   css/app.css
   js/  main.js  store.js  model.js  schema.js  serialize.js
-       validate.js  richtext.js  zip.js  zip-reader.js  jar-merge.js  io.js  import.js  profiles.js  util.js
-  js/ui/  tree.js  editor.js  fields.js  rte.js  preview.js  modals.js
+        validate.js  richtext.js  zip.js  zip-reader.js  jar-merge.js  io.js  import.js  profiles.js  util.js
+        modpack.js  catalog-resources.js  project-files.js
+  js/ui/  tree.js  editor.js  fields.js  rte.js  preview.js  modals.js  catalog.js  field-tips.js
   assets/icon-128.png
 scripts/
   build-html.mjs     打包成单文件 HTML（esbuild + 内联）
   start-web.mjs      本地静态服务器
-  ui-check.mjs       无头浏览器 38 项界面断言（http:// 与 file:// 都支持）
+  ui-check.mjs       无头浏览器界面、图鉴导入及保存交互断言（http:// 与 file:// 都支持）
   jar-merge-check.mjs  手工核对：合并前后 jar 条目逐字节对比
   debug-page.mjs     打开任意 URL，打印异常与 DOM 状态
 tests/*.test.mjs  核心单测
@@ -166,7 +185,7 @@ npm run check:html   # 对打包后的 file:// 页面跑同一套断言
 ```
 
 `ui-check.mjs` 用 CDP 驱动无头 Edge/Chrome，断言侧栏、编辑器、双页预览、16 种页型、分栏拖拽、
-1024×600 不溢出、无 console 错误，并截图。
+1024×600 不溢出、核心合并与移除、覆盖保存与取消、无 console 错误，并截图。文件选择与保存使用本地测试夹具，系统文件授权仍由浏览器处理。
 
 ---
 
@@ -180,6 +199,10 @@ npm run check:html   # 对打包后的 file:// 页面跑同一套断言
 | 书在游戏里不显示 | `book.json` 必须在 `data/` 侧；`datapack` 要启用；`pack_format` 与该 MC 版本匹配（1.20.1 资源包 15 / 数据包 15，1.21.1 资源包 34 / 数据包 48） |
 | 翻译不生效 | 语言目录名必须小写；缺失时整份文件回退 en_us；id 里不能出现 `en_us` |
 | 「导回 jar」不可用或提示重新导入 | 必须先从那个 jar 导入过，且当前书的 `modid`、`bookId` 与 jar 内一致 |
+| 图鉴缺少 `minecraft:` 物品图标 | 导入对应 MC 版本客户端核心；服务端 JAR 通常只有配方 |
+| 核心导入失败 | 确认选择实际游戏 JAR，非加载器/安装器；失败会保留原挂载 |
+| 原版物品只有英文名 | 本地资源包需提供 `zh_cn.json`，工具不联网下载语言文件 |
+| 保存时找不到 HTML 同目录的工程 | 浏览器不允许自动扫描，首次保存时请手动选择该目录 |
 
 ---
 
@@ -187,6 +210,7 @@ npm run check:html   # 对打包后的 file:// 页面跑同一套断言
 
 - [docs/patchouli-format.md](docs/patchouli-format.md) —— 目录结构、book/category/entry 字段、16 种页型、富文本控制码、pack_format 对照
 - [docs/build.md](docs/build.md) —— 打包与发布说明
+- [v0.3.0 更新日志](docs/release-notes-v0.3.0.md) —— 原版核心、整合包图鉴、搜索、字段提示、像素界面和保存机制
 - [docs/release-notes-v0.1.7.md](docs/release-notes-v0.1.7.md) —— 上游基线：修下拉菜单只能开一次、文档对齐
 - [docs/release-notes-v0.1.6.md](docs/release-notes-v0.1.6.md) —— 字节保真细节
 - [LICENSE](LICENSE) —— 编辑器代码 LGPL-2.1；字体与贴图另见 [第三方声明](THIRD_PARTY_NOTICES.md)。

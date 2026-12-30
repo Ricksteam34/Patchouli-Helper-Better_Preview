@@ -949,6 +949,7 @@ document.addEventListener('click', (event) => {
     case 'save-project': saveProject({confirm:event.shiftKey}); break;
     case 'import-book': importFromDisk(); break;
     case 'import-jar': importFromJar(); break;
+    case 'import-core': chooseCore(); break;
     case 'validate': problemsDialog(); break;
     case 'toggle-export':
     case 'toggle-import': {
@@ -1169,7 +1170,7 @@ function checkBrowserSupport() {
 }
 
 // Better Preview · 2026-12-31: session resources and field documentation.
-import { installCatalog } from './ui/catalog.js';
+import { installCatalog, chooseCore } from './ui/catalog.js';
 import { installFieldTips } from './ui/field-tips.js';
 installCatalog(() => render('field'), toast);
 installFieldTips();

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mountPack } from '../web/js/modpack.js';
 import { buildZip } from '../web/js/zip.js';
+import { createCatalogResources } from '../web/js/catalog-resources.js';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aO2kAAAAASUVORK5CYII=';
 function file(path, bytes) {
@@ -11,6 +12,59 @@ function file(path, bytes) {
   return f;
 }
 const archive = async (path, files) => file(path, await buildZip(Object.entries(files).map(([path, data]) => ({path, data}))));
+
+const vanilla = () => archive('versions/client.jar', {
+  'assets/minecraft/lang/en_us.json':'{"item.minecraft.diamond":"Diamond"}',
+  'assets/minecraft/models/item/diamond.json':'{"parent":"minecraft:item/generated","textures":{"layer0":"minecraft:item/diamond"}}',
+  'assets/minecraft/textures/item/diamond.png':Buffer.from(png, 'base64'),
+  'data/minecraft/recipes/diamond.json':'{"result":{"item":"minecraft:diamond"}}',
+});
+
+test('explicit client core populates vanilla IDs, names, icons and recipes without a folder', async () => {
+  const idx = await mountPack([], () => {}, {coreFiles:[await vanilla()]});
+  assert.equal(idx.search('item','diamond')[0].id, 'minecraft:diamond');
+  assert.equal(idx.search('recipe','Diamond')[0].id, 'minecraft:diamond');
+  assert.equal(await idx.icon('minecraft:diamond'), `data:image/png;base64,${png}`);
+  assert.deepEqual(idx.coreSources,[{name:'client.jar', assets:true, recipes:true}]);
+});
+
+test('core is below modpack overlays; either group may be replaced or removed independently', async () => {
+  const session = createCatalogResources();
+  const mod = await archive('mods/example.jar', {'assets/demo/models/item/coin.json':'{}'});
+  const overlay = file('resourcepacks/zh/assets/minecraft/lang/zh_cn.json','{"item.minecraft.diamond":"钻石"}');
+  await session.replace('folder',[mod,overlay]);
+  await session.replace('core',[await vanilla()]);
+  assert.equal(session.index.search('item','钻石')[0].id,'minecraft:diamond');
+  assert.ok(session.index.search('item','demo:coin').length);
+  const original = session.index;
+  await assert.rejects(session.replace('core',[mod]),/核心 JAR 导入失败/);
+  assert.equal(session.index,original);
+  await session.replace('folder',[mod]);
+  assert.equal(session.index.itemName('minecraft:diamond'),'Diamond');
+  await session.replace('core',[]);
+  assert.equal(session.index.search('item','minecraft:diamond').length,0);
+  assert.ok(session.index.search('item','demo:coin').length);
+  await session.replace('folder',[]);
+  assert.equal(session.index,null);
+});
+
+test('mod recipes override core recipes regardless of selection order', async () => {
+  const mod = file('datapacks/x/data/minecraft/recipe/diamond.json','{"result":"minecraft:emerald"}');
+  const idx = await mountPack([mod], () => {}, {coreFiles:[await vanilla()]});
+  assert.equal((await idx.recipe('minecraft:diamond')).result,'minecraft:emerald');
+});
+
+test('modern bundled dedicated server imports nested recipes without scanning libraries', async () => {
+  const nested = await buildZip([{path:'data/minecraft/recipe/stick.json',data:'{"result":"minecraft:stick"}'}]);
+  const server = await archive('server.jar', {
+    'META-INF/versions/1.21/server-1.21.jar':nested,
+    'META-INF/libraries/dependency.jar':'not an archive',
+  });
+  const idx = await mountPack([], () => {}, {coreFiles:[server]});
+  assert.equal(idx.stats.errors,0);
+  assert.equal(idx.search('recipe','stick')[0].id,'minecraft:stick');
+  assert.deepEqual(idx.coreSources,[{name:'server.jar',assets:false,recipes:true}]);
+});
 
 test('broken overlay falls back; modern item definitions and commented JSON resolve', async () => {
   const jar = await archive('mods/demo.jar', {

@@ -19,7 +19,7 @@ async function viewAt(file, start, size) {
 }
 
 // Only read the central directory. File slices, not entire JAR buffers, survive mounting.
-async function directory(file) {
+async function directory(file, includeServer = false) {
   const tail = await viewAt(file, Math.max(0, file.size - 65557), Math.min(file.size, 65557));
   let end = tail.byteLength - 22;
   for (; end >= 0; end--) {
@@ -46,7 +46,8 @@ async function directory(file) {
     const len = u16(dir, pos + 28), next = pos + 46 + len + u16(dir, pos + 30) + u16(dir, pos + 32);
     if (next > size) throw Error('目录不完整');
     const path = normalize(decoder.decode(new Uint8Array(dir.buffer, pos + 46, len)));
-    if (len <= 1024 && safe(path) && /\.(json|png)$/i.test(path)) {
+    if (len <= 1024 && safe(path) && (/\.(json|png)$/i.test(path) ||
+        includeServer && /^META-INF\/versions\/[^/]+\/[^/]+\.jar$/.test(path))) {
       const entry = { file, path, start, method: u16(dir, pos + 10), flags: u16(dir, pos + 8),
         crc: u32(dir, pos + 16), packed: u32(dir, pos + 20), size: u32(dir, pos + 24),
         offset: u32(dir, pos + 42) };
@@ -122,7 +123,7 @@ function resultId(recipe) {
 }
 
 /** Mount selected folders, individual ZIP/JAR files or loose assets. Last overlay wins. */
-export async function mountPack(files, onProgress = () => {}) {
+export async function mountPack(files, onProgress = () => {}, { coreFiles = [] } = {}) {
   const stats = { items: 0, recipes: 0, archives: 0, errors: 0 };
   const names = { zh_cn: new Map(), en_us: new Map() };
   const items = new Set(), textures = new Map(), models = new Map(), recipes = new Map();
@@ -172,6 +173,24 @@ export async function mountPack(files, onProgress = () => {}) {
     overlay(model ? models : textures, `${ns}:${key}`, ref);
     if (key.startsWith('item/')) items.add(`${ns}:${key.slice(5)}`);
   }
+  const coreSources = [];
+  async function coreEntries(file) {
+    const entries = await directory(file, true);
+    const resources = entries.filter(ref => /^(assets|data)\/minecraft\//.test(ref.path));
+    // Modern dedicated server downloads wrap the actual server JAR. Extract
+    // only that archive, with a cap; never execute a class or traverse libraries.
+    for (const inner of entries.filter(ref => /^META-INF\/versions\/[^/]+\/[^/]+\.jar$/.test(ref.path))) {
+      onProgress(`正在读取内层服务端核心 ${file.name} → ${inner.path}`);
+      const bytes = await read(inner, 256 * MiB);
+      const nested = new File([bytes], `${file.name} → ${inner.path}`);
+      resources.push(...(await directory(nested)).filter(ref => /^(assets|data)\/minecraft\//.test(ref.path)));
+    }
+    if (!resources.length) throw Error(`${file.name} 不含原版 assets/minecraft 或 data/minecraft，请选择对应版本客户端或服务端核心 JAR`);
+    coreSources.push({ name:file.name, assets:resources.some(ref => ref.path.startsWith('assets/')),
+      recipes:resources.some(ref => /^data\/minecraft\/recipes?\//.test(ref.path)) });
+    return resources;
+  }
+  const coreInputs = Array.from(coreFiles, file => ({file, path:file.name, archive:true, priority:0.5, core:true}));
   const inputs = Array.from(files, file => {
     const path = normalize(file.webkitRelativePath || file.relativePath || file.path || file.name);
     const archive = /\.(jar|zip)$/i.test(path);
@@ -184,17 +203,19 @@ export async function mountPack(files, onProgress = () => {}) {
     const parents = path.split(/(?:^|\/)(?:assets|data)\//, 1)[0];
     if (/(?:^|\/)(?:libraries|backups?|logs|crash-reports|screenshots|shaderpacks|\.git|node_modules)(?:\/|$)/i.test(parents)) return false;
     return archive || /(?:^|\/)(assets|data)\//.test(path);
-  })
-    .sort((a,b) => a.priority - b.priority);
+  }).concat(coreInputs).sort((a,b) => a.priority - b.priority);
   for (let i = 0; i < inputs.length; i++) {
-    const { file, path, archive } = inputs[i];
+    const { file, path, archive, core } = inputs[i];
     if (archive) {
       onProgress(`正在索引 ${i+1}/${inputs.length} · ${file.name}`);
       try {
-        const entries = await directory(file);
+        const entries = core ? await coreEntries(file) : await directory(file);
         for (const entry of entries) register(entry);
         stats.archives++;
-      } catch (error) { fail(file, error); }
+      } catch (error) {
+        if (core) throw Error(`核心 JAR 导入失败：${error.message}`);
+        fail(file, error);
+      }
     } else register({ file, path, size: file.size });
   }
   onProgress(`正在读取 ${languages.length} 份语言文件`);
@@ -304,5 +325,5 @@ export async function mountPack(files, onProgress = () => {}) {
     return cache.get(id);
   }
   onProgress(`已索引 ${stats.items} 个物品、${stats.recipes} 个配方`);
-  return { stats, issues, search, icon, itemName, recipe: id => json(recipes.get(resourceId(id))) };
+  return { stats, issues, coreSources, search, icon, itemName, recipe: id => json(recipes.get(resourceId(id))) };
 }

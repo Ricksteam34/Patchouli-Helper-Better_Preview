@@ -671,6 +671,46 @@ check(
   JSON.stringify(coverageCheck.half),
 );
 
+// Local file fixtures exercise the same inputs as the browser file chooser.
+const coreCheck = await evaluate(`(async () => {
+  const helper = globalThis.__PATCHOULI_HELPER__;
+  const before = JSON.stringify(helper.store.state.project);
+  const canvas = document.createElement('canvas'); canvas.width=canvas.height=16;
+  canvas.getContext('2d').fillRect(0,0,16,16);
+  const png = Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0));
+  const bytes = await helper.buildZip([
+    {path:'assets/minecraft/models/item/diamond.json',data:'{"textures":{"layer0":"minecraft:item/diamond"}}'},
+    {path:'assets/minecraft/textures/item/diamond.png',data:png},
+    {path:'assets/minecraft/lang/en_us.json',data:'{"item.minecraft.diamond":"Diamond"}'},
+    {path:'data/minecraft/recipes/diamond.json',data:'{"result":"minecraft:diamond"}'},
+  ]);
+  document.getElementById('pack-search').click();
+  const select = async (id, files) => {
+    const transfer = new DataTransfer();files.forEach(f => transfer.items.add(f));
+    const input = document.getElementById(id);input.files=transfer.files;await input.onchange();
+  };
+  const input = document.querySelector('#catalog input[type=search]');
+  const search = async value => {input.value=value;input.dispatchEvent(new Event('input'));await new Promise(r=>setTimeout(r,220));};
+  await select('core-files',[new File([bytes],'client.jar')]);
+  await search('minecraft:diamond');
+  const vanilla = !!document.querySelector('.catalog-row img') && document.querySelector('.catalog-row code')?.textContent==='minecraft:diamond';
+  const mod = new File(['{}'],'coin.json');
+  Object.defineProperty(mod,'webkitRelativePath',{value:'instance/assets/demo/models/item/coin.json'});
+  const zh = new File(['{"item.minecraft.diamond":"钻石"}'],'zh_cn.json');
+  Object.defineProperty(zh,'webkitRelativePath',{value:'instance/resourcepacks/zh/assets/minecraft/lang/zh_cn.json'});
+  await select('pack-files',[mod,zh]);await search('钻石');
+  const merged = document.querySelector('.catalog-row code')?.textContent==='minecraft:diamond';
+  await select('core-files',[new File(['broken'],'bad.jar')]);
+  const preserved = document.querySelector('.catalog-status')?.textContent.includes('已保留') && !!document.querySelector('.catalog-row img');
+  document.getElementById('catalog-core-remove').click();await new Promise(r=>setTimeout(r,220));await search('demo:coin');
+  const removed = !!document.querySelector('.catalog-row') && document.getElementById('catalog-core-remove').hidden;
+  const unchanged = JSON.stringify(helper.store.state.project)===before;
+  document.querySelector('#catalog .catalog-bar button:last-child').click();
+  return {vanilla,merged,preserved,removed,unchanged};
+})()`);
+check('导入核心后可搜索原版物品并显示图标', coreCheck.vanilla, JSON.stringify(coreCheck));
+check('核心与整合包合并，失败保留，移除互不影响', coreCheck.merged && coreCheck.preserved && coreCheck.removed && coreCheck.unchanged, JSON.stringify(coreCheck));
+
 // Exercise the real save action with a memory-backed file handle. Native picker
 // permissions still require a human gesture in a normal browser session.
 const saveCheck = await evaluate(`(async () => {
